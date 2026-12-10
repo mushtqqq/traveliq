@@ -1,0 +1,45 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Python
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Next.js
+node_modules/
+.next/
+out/
+build/
+dist/
+.vercel/
+
+# Backup files
+*.backup
+*.bak
+
+# Generated reports
+*.pdf
+
+# Logs
+*.log
+
+# n8n credentials and local data
+.n8n/
+
+# System files
+.DS_Store
+Thumbs.db

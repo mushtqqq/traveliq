@@ -1,0 +1,247 @@
+from fastapi import Depends
+from auth import get_current_user, require_admin
+from security import require_user_or_automation
+from fastapi import FastAPI, Depends, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field
+from typing import Literal
+
+from database import engine, get_db
+from models import Base, Enquiry
+
+Base.metadata.create_all(bind=engine)
+
+app = FastAPI(
+    title="TravelIQ API",
+    description="Travel Business Automation Platform",
+    version="1.0.0"
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
+
+
+class EnquiryCreate(BaseModel):
+    name: str = Field(min_length=1)
+    email: str = Field(min_length=1)
+    phone: str = Field(min_length=1)
+    destination: str = Field(min_length=1)
+    travellers: int = Field(default=1, ge=1)
+    budget: float = Field(default=0, ge=0)
+    travel_date: str = ""
+
+
+class StatusUpdate(BaseModel):
+    status: Literal[
+        "New Lead",
+        "Contacted",
+        "Quoted",
+        "Confirmed",
+        "Cancelled"
+    ]
+
+
+@app.get("/")
+def home():
+    return {
+        "message": "TravelIQ API is running",
+        "status": "online"
+    }
+
+
+
+@app.post(
+    "/enquiries",
+    status_code=201,
+    dependencies=[Depends(require_user_or_automation)]
+)
+def create_enquiry(
+    enquiry: EnquiryCreate,
+    db: Session = Depends(get_db)
+):
+    new_enquiry = Enquiry(**enquiry.model_dump())
+
+    db.add(new_enquiry)
+    db.commit()
+    db.refresh(new_enquiry)
+
+    return new_enquiry
+
+
+
+@app.get(
+    "/enquiries",
+    dependencies=[Depends(require_user_or_automation)]
+)
+def get_enquiries(db: Session = Depends(get_db)):
+    return db.query(Enquiry).order_by(
+        Enquiry.id.desc()
+    ).all()
+
+
+@app.patch(
+    "/enquiries/{enquiry_id}",
+    dependencies=[Depends(get_current_user)]
+)
+def update_status(
+    enquiry_id: int,
+    data: StatusUpdate,
+    db: Session = Depends(get_db)
+):
+    enquiry = db.get(Enquiry, enquiry_id)
+
+    if not enquiry:
+        raise HTTPException(
+            status_code=404,
+            detail="Enquiry not found"
+        )
+
+    enquiry.status = data.status
+    db.commit()
+    db.refresh(enquiry)
+
+    return enquiry
+
+
+@app.get(
+    "/dashboard",
+    dependencies=[Depends(get_current_user)]
+)
+def dashboard(db: Session = Depends(get_db)):
+    enquiries = db.query(Enquiry).all()
+
+    total = len(enquiries)
+
+    confirmed = [
+        e for e in enquiries
+        if e.status == "Confirmed"
+    ]
+
+    pending = [
+        e for e in enquiries
+        if e.status not in ["Confirmed", "Cancelled"]
+    ]
+
+    return {
+        "total_enquiries": total,
+        "confirmed_bookings": len(confirmed),
+        "pending_enquiries": len(pending),
+        "potential_booking_value": sum(
+            e.budget for e in confirmed
+        ),
+        "conversion_rate": round(
+            len(confirmed) / total * 100, 2
+        ) if total else 0
+    }
+
+
+from ai_engine import generate_itinerary
+from pydantic import BaseModel, Field
+from fastapi import HTTPException
+
+
+class ItineraryRequest(BaseModel):
+    destination: str = Field(min_length=1, max_length=150)
+    days: int = Field(ge=1, le=30)
+    travellers: int = Field(ge=1, le=100)
+    budget: float = Field(gt=0)
+    travel_style: str = "Leisure"
+    preferences: str = Field(default="", max_length=2000)
+
+
+@app.post(
+    "/generate-itinerary",
+    dependencies=[Depends(get_current_user)]
+)
+def create_itinerary(request: ItineraryRequest):
+    try:
+        itinerary = generate_itinerary(
+            destination=request.destination,
+            days=request.days,
+            travellers=request.travellers,
+            budget=request.budget,
+            travel_style=request.travel_style,
+            preferences=request.preferences
+        )
+
+        return {
+            "success": True,
+            "destination": request.destination,
+            "days": request.days,
+            "travellers": request.travellers,
+            "budget": request.budget,
+            "itinerary": itinerary
+        }
+
+    except Exception as e:
+        print(type(e).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to generate itinerary. Check Gemini configuration and quota."
+        )
+
+from quotation import generate_quotation
+from fastapi.responses import StreamingResponse
+
+
+class QuotationRequest(BaseModel):
+    agency_name: str = Field(min_length=1, max_length=150)
+    customer_name: str = Field(min_length=1, max_length=150)
+    destination: str = Field(min_length=1, max_length=150)
+    days: int = Field(ge=1, le=30)
+    travellers: int = Field(ge=1, le=100)
+    base_cost: float = Field(gt=0, le=100000000)
+    margin: float = Field(ge=0, le=100)
+    itinerary: str = Field(min_length=1, max_length=60000)
+    terms: str = Field(default="", max_length=5000)
+
+
+@app.post(
+    "/generate-quotation",
+    dependencies=[Depends(get_current_user)]
+)
+def create_quotation(request: QuotationRequest):
+    try:
+        pdf = generate_quotation(
+            agency_name=request.agency_name,
+            customer_name=request.customer_name,
+            destination=request.destination,
+            days=request.days,
+            travellers=request.travellers,
+            base_cost=request.base_cost,
+            margin=request.margin,
+            itinerary=request.itinerary,
+            terms=request.terms
+        )
+
+        return StreamingResponse(
+            pdf,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition":
+                'attachment; filename="TravelIQ-Quotation.pdf"'
+            }
+        )
+
+    except Exception as e:
+        print(type(e).__name__)
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate quotation PDF."
+        )
+from packages import router as packages_router
+
+app.include_router(packages_router)
+from agency import router as agency_router
+
+app.include_router(agency_router)
+
+from auth import router as auth_router
+
+app.include_router(auth_router)
