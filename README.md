@@ -17,6 +17,31 @@ TravelIQ centralizes customer enquiries, booking management, business analytics,
 - **Authentication:** JWT-based authentication and password hashing.
 - **CSV Export:** Export customer enquiry records.
 
+
+## Product Screenshots
+
+### Business Overview Dashboard
+![Dashboard](screenshots/dashboard.png)
+
+### Customer Enquiry Management
+![Enquiries](screenshots/enquiries.png)
+
+### AI-Powered Itinerary Generator
+![AI Itinerary](screenshots/itinerary.png)
+
+### Quotation and Pricing Studio
+![Quotation](screenshots/quotation.png)
+
+### Travel Package Management
+![Packages](screenshots/packages.png)
+
+### Workflow Automation Centre
+![Automation](screenshots/automation.png)
+
+### Secure Login
+![Login](screenshots/login.png)
+
+
 ## Technology Stack
 
 | Component | Technology |
