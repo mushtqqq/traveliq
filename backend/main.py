@@ -1,4 +1,5 @@
 import os
+from automation import queue_enquiry_automation
 from dotenv import load_dotenv
 from fastapi import Depends
 from auth import get_current_user, require_admin
@@ -71,6 +72,7 @@ def home():
 
 
 
+
 @app.post(
     "/enquiries",
     status_code=201,
@@ -80,13 +82,31 @@ def create_enquiry(
     enquiry: EnquiryCreate,
     db: Session = Depends(get_db)
 ):
-    new_enquiry = Enquiry(**enquiry.model_dump())
+    try:
+        new_enquiry = Enquiry(
+            **enquiry.model_dump()
+        )
 
-    db.add(new_enquiry)
-    db.commit()
-    db.refresh(new_enquiry)
+        db.add(new_enquiry)
+        db.flush()
 
-    return new_enquiry
+        queue_enquiry_automation(
+            db,
+            new_enquiry
+        )
+
+        db.commit()
+        db.refresh(new_enquiry)
+
+        return new_enquiry
+
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to save enquiry."
+        )
+
 
 
 
@@ -260,3 +280,21 @@ app.include_router(agency_router)
 from auth import router as auth_router
 
 app.include_router(auth_router)
+
+from public_enquiry import router as public_router
+from public_enquiry import limiter
+
+from slowapi import _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+
+app.state.limiter = limiter
+
+app.add_exception_handler(
+    RateLimitExceeded,
+    _rate_limit_exceeded_handler
+)
+
+app.include_router(public_router)
+from scheduler import router as scheduler_router
+
+app.include_router(scheduler_router)

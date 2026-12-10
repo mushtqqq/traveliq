@@ -1,3 +1,4 @@
+from sqlalchemy import ForeignKey, UniqueConstraint
 from sqlalchemy import Boolean
 from sqlalchemy import Text
 from sqlalchemy import Column, Integer, String, Float, DateTime
@@ -26,7 +27,7 @@ class Enquiry(Base):
     follow_up_at = Column(
         DateTime,
         default=lambda: datetime.now(timezone.utc)
-        + timedelta(minutes=1)
+        + timedelta(hours=24)
     )
 
 class TravelPackage(Base):
@@ -119,5 +120,60 @@ class User(Base):
     created_at = Column(
         DateTime,
         default=datetime.utcnow
+    )
+
+class AutomationEvent(Base):
+    __tablename__ = "automation_events"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "enquiry_id",
+            "event_type",
+            name="uq_enquiry_event"
+        ),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+
+    enquiry_id = Column(
+        Integer,
+        ForeignKey("enquiries.id"),
+        nullable=False,
+        index=True
+    )
+
+    event_type = Column(String, nullable=False)
+
+    recipient = Column(String, nullable=False)
+
+    subject = Column(String, default="")
+
+    status = Column(
+        String,
+        default="Pending",
+        nullable=False,
+        index=True
+    )
+
+    attempts = Column(Integer, default=0)
+
+    error_message = Column(Text, default="")
+
+    provider_message_id = Column(String, nullable=True)
+
+    scheduled_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        index=True
+    )
+
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc)
+    )
+
+    sent_at = Column(
+        DateTime(timezone=True),
+        nullable=True
     )
 
