@@ -298,3 +298,7 @@ app.include_router(public_router)
 from scheduler import router as scheduler_router
 
 app.include_router(scheduler_router)
+
+from automation_dashboard import router as automation_dashboard_router
+
+app.include_router(automation_dashboard_router)

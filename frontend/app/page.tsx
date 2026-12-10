@@ -1,6 +1,6 @@
 
 "use client";
-
+import AutomationStudio from "./AutomationStudio";
 import { useEffect, useState, FormEvent } from "react";
 import {
   Plane, LayoutDashboard, Users, CalendarCheck,
@@ -624,36 +624,7 @@ function Workspace({user,onLogout}:{user:AuthUser;onLogout:()=>void}) {
           )}
 
           {active === "Automation" && (
-            <section className="panel">
-              <h3>Automation centre</h3>
-              <p className="muted">
-                Scheduled follow-up queue
-              </p>
-
-              {pending.map(e => (
-                <div className="activity" key={e.id}>
-                  <div className="activity-icon">
-                    <Clock size={20} />
-                  </div>
-                  <div>
-                    <strong>Follow up with {e.name}</strong>
-                    <p>{e.destination} · {e.follow_up_at
-                      ? new Date(
-                          followTime(e.follow_up_at)
-                        ).toLocaleString()
-                      : "Not scheduled"} · <span className={followLabel(e.follow_up_at) === "Due" ? "due-label" : "upcoming-label"}>{followLabel(e.follow_up_at)}</span></p>
-                  </div>
-                </div>
-              ))}
-
-              {!pending.length && (
-                <p className="empty">No scheduled follow-ups.</p>
-              )}
-
-              <div className="notice">
-                Follow-up times are scheduled in the database. Email delivery history is not yet connected to this dashboard; check n8n executions to verify delivery.
-              </div>
-            </section>
+            <AutomationStudio token={sessionToken} />
           )}
 
           <div hidden={active !== "AI Itinerary"}><ItineraryStudio enquiries={enquiries} profile={profile}/></div>
