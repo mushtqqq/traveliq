@@ -1,7 +1,6 @@
-
 "use client";
 import AutomationStudio from "./AutomationStudio";
-import { useEffect, useState, FormEvent } from "react";
+import { useEffect, useState, FormEvent, type CSSProperties } from "react";
 import {
   Plane, LayoutDashboard, Users, CalendarCheck,
   Workflow, Settings, Bell, Plus, Wallet,
@@ -215,9 +214,18 @@ function PackagesStudio(){
 }
 
 function Workspace({user,onLogout}:{user:AuthUser;onLogout:()=>void}) {
-  const [profile,setProfile]=useState<AgencyProfile>(defaultAgency);
+  const [profile,setProfile]=useState<AgencyProfile>({...defaultAgency, agency_name:user.agency_name});
   const [profileReady,setProfileReady]=useState(false);
   const [profileError,setProfileError]=useState("");
+  const [origin,setOrigin]=useState("");
+  useEffect(()=>setOrigin(window.location.origin),[]);
+  const [linkNotice,setLinkNotice]=useState("");
+  const brandColor = /^#[0-9a-f]{6}$/i.test(profile.brand_color) ? profile.brand_color : "#0d9488";
+  const enquiryLink = origin ? `${origin}/enquiry/${encodeURIComponent(user.agency_slug)}` : "";
+  async function copyEnquiryLink(){
+    try { await navigator.clipboard.writeText(enquiryLink); setLinkNotice("Link copied."); }
+    catch { setLinkNotice("Select the link and copy it manually."); }
+  }
   useEffect(()=>{authenticatedFetch(`${API}/agency-settings`).then(r=>{if(!r.ok)throw new Error();return r.json();}).then(p=>{setProfile(p);setProfileReady(true);}).catch(()=>setProfileError("Agency settings could not be loaded. Refresh after checking the backend."));},[]);
   const [enquiries, setEnquiries] = useState<Enquiry[]>([]);
   const [active, setActive] = useState("Overview");
@@ -360,11 +368,11 @@ function Workspace({user,onLogout}:{user:AuthUser;onLogout:()=>void}) {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" style={{"--primary":brandColor} as CSSProperties}>
 
       <aside className={`sidebar ${sidebar ? "open" : ""}`}>
         <div className="brand">
-          <div className="brand-icon" style={{background:profile.brand_color}}>{/^https:\/\//i.test(profile.logo_url)?<img src={profile.logo_url} alt="Agency logo" referrerPolicy="no-referrer" style={{width:32,height:32,objectFit:"contain"}} onError={e=>{e.currentTarget.style.display="none";}}/>:<Plane size={24}/>}</div>
+          <div className="brand-icon" style={{background:brandColor}}>{/^https:\/\//i.test(profile.logo_url)?<img src={profile.logo_url} alt="Agency logo" referrerPolicy="no-referrer" style={{width:32,height:32,objectFit:"contain"}} onError={e=>{e.currentTarget.style.display="none";}}/>:<Plane size={24}/>}</div>
           <div>
             <h2 style={{overflowWrap:"anywhere"}}>{profile.agency_name}</h2>
             <span>{profile.tagline}</span>
@@ -396,7 +404,7 @@ function Workspace({user,onLogout}:{user:AuthUser;onLogout:()=>void}) {
 
         <div className="sidebar-bottom">
           <span className="online-dot" />
-          TravelIQ · Local demo
+          Powered by TravelIQ
         </div>
       </aside>
 
@@ -411,7 +419,7 @@ function Workspace({user,onLogout}:{user:AuthUser;onLogout:()=>void}) {
             >
               <Menu />
             </button>
-            Workspace / <strong>{active}</strong>
+            <span className="agency-breadcrumb">{profile.agency_name}</span> / <strong>{active}</strong>
           </div>
 
           <div className="header-right">
@@ -441,9 +449,9 @@ function Workspace({user,onLogout}:{user:AuthUser;onLogout:()=>void}) {
             <div>
               <p className="eyebrow">TRAVEL BUSINESS MANAGEMENT</p>
               <h1>{active === "Overview"
-                ? "Business overview" : active}</h1>
+                ? `Welcome, ${user.full_name.split(" ")[0]}` : active}</h1>
               <p className="muted">
-                Manage your travel business from one workspace.
+                Manage {profile.agency_name} from your dedicated workspace.
               </p>
             </div>
 
@@ -459,6 +467,10 @@ function Workspace({user,onLogout}:{user:AuthUser;onLogout:()=>void}) {
 
           {active === "Overview" && (
             <>
+              <section className="agency-welcome">
+                <div><p className="agency-kicker">YOUR AGENCY WORKSPACE</p><h2>{profile.agency_name}</h2><p>{profile.tagline}</p></div>
+                <div className="agency-link-box"><strong>Customer enquiry link</strong><p>Portal setup pending in the next development step. Do not share yet.</p><div className="agency-link-row"><input aria-label="Planned enquiry link" readOnly value={enquiryLink}/><button type="button" disabled={!enquiryLink} onClick={copyEnquiryLink}><Copy size={16}/> Copy</button></div>{linkNotice && <small role="status">{linkNotice}</small>}</div>
+              </section>
               <div className="metrics">
                 {metrics.map(m => (
                   <div className="metric-card" key={m.label}>
@@ -478,7 +490,7 @@ function Workspace({user,onLogout}:{user:AuthUser;onLogout:()=>void}) {
               <div className="analytics-grid">
                 <section className="panel chart-panel">
                   <h3>Booking value by destination</h3><p className="muted">Top 8 destinations · confirmed budgets, not collected revenue</p>
-                  {values.length ? <div className="chart-area"><ResponsiveContainer width="100%" height="100%"><BarChart data={values} margin={{top:15,right:12,left:8,bottom:20}}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="name" tick={{fontSize:11}} angle={-20} textAnchor="end" height={55}/><YAxis tick={{fontSize:11}} tickFormatter={v => `₹${(v/1000).toLocaleString("en-IN")}k`}/><Tooltip formatter={v => money(Number(v))}/><Bar dataKey="value" name="Booking value" fill="#0d9488" radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div> : <p className="empty">No confirmed booking value yet.</p>}
+                  {values.length ? <div className="chart-area"><ResponsiveContainer width="100%" height="100%"><BarChart data={values} margin={{top:15,right:12,left:8,bottom:20}}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="name" tick={{fontSize:11}} angle={-20} textAnchor="end" height={55}/><YAxis tick={{fontSize:11}} tickFormatter={v => `₹${(v/1000).toLocaleString("en-IN")}k`}/><Tooltip formatter={v => money(Number(v))}/><Bar dataKey="value" name="Booking value" fill={brandColor} radius={[6,6,0,0]}/></BarChart></ResponsiveContainer></div> : <p className="empty">No confirmed booking value yet.</p>}
                 </section>
                 <section className="panel chart-panel"><h3>Lead distribution</h3><p className="muted">All customer enquiries</p>
                   {enquiries.length ? <div className="chart-area"><ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={statusData.filter(e=>e.count>0)} dataKey="count" nameKey="name" innerRadius="48%" outerRadius="75%" paddingAngle={3}>{statusData.filter(e=>e.count>0).map(e=><Cell key={e.name} fill={e.color}/>)}</Pie><Tooltip/><Legend wrapperStyle={{fontSize:12}}/></PieChart></ResponsiveContainer></div> : <p className="empty">No enquiries yet.</p>}
@@ -702,50 +714,751 @@ function Workspace({user,onLogout}:{user:AuthUser;onLogout:()=>void}) {
 }
 
 
-type AuthUser = {id:number;full_name:string;email:string;role:string};
+type AuthUser = {
+  id: number;
+  full_name: string;
+  email: string;
+  role: string;
+  agency_id: number;
+  agency_name: string;
+  agency_slug: string;
+};
+
 let sessionToken = "";
-async function authenticatedFetch(url:string, init:RequestInit = {}) {
+
+async function authenticatedFetch(
+  url: string,
+  init: RequestInit = {}
+) {
+  const token = sessionToken;
+
   const headers = new Headers(init.headers);
-  headers.set("Authorization", `Bearer ${sessionToken}`);
-  const response = await fetch(url, {...init, headers});
-  if(response.status === 401) window.dispatchEvent(new Event("traveliq-expired"));
+
+  headers.set(
+    "Authorization",
+    `Bearer ${token}`
+  );
+
+  const response = await fetch(url, {
+    ...init,
+    headers,
+    cache: "no-store"
+  });
+
+  if (
+    response.status === 401 &&
+    token === sessionToken
+  ) {
+    window.dispatchEvent(
+      new Event("traveliq-expired")
+    );
+  }
+
   return response;
 }
 
-export default function Home(){
-  const [user,setUser]=useState<AuthUser|null>(null);
-  const [email,setEmail]=useState("");
-  const [password,setPassword]=useState("");
-  const [busy,setBusy]=useState(false);
-  const [message,setMessage]=useState("");
-  function logout(){sessionToken="";setUser(null);setPassword("");setMessage("");}
-  useEffect(()=>{
-    const expired=()=>{logout();setMessage("Your session has expired. Please sign in again.");};
-    window.addEventListener("traveliq-expired",expired);
-    return ()=>window.removeEventListener("traveliq-expired",expired);
-  },[]);
-  async function login(e:FormEvent){
-    e.preventDefault();setBusy(true);setMessage("");
-    try{
-      const response=await fetch(`${API}/auth/login`,{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({username:email.trim(),password,grant_type:"password"})});
-      if(!response.ok)throw new Error(response.status===401?"Incorrect email or password.":"Unable to sign in. Check your account and backend.");
-      const data=await response.json();sessionToken=data.access_token;setUser(data.user);setPassword("");
-    }catch(err){setMessage(err instanceof Error?err.message:"Login failed.");}finally{setBusy(false);}
+
+export default function Home() {
+
+  const [user, setUser] =
+    useState<AuthUser | null>(null);
+
+  const [mode, setMode] =
+    useState<"login" | "register">("login");
+
+  const [agencyName, setAgencyName] =
+    useState("");
+
+  const [fullName, setFullName] =
+    useState("");
+
+  const [email, setEmail] =
+    useState("");
+
+  const [password, setPassword] =
+    useState("");
+
+  const [confirmPassword, setConfirmPassword] =
+    useState("");
+
+  const [showPassword, setShowPassword] =
+    useState(false);
+
+  const [busy, setBusy] =
+    useState(false);
+
+  const [message, setMessage] =
+    useState("");
+
+
+  function logout() {
+
+    sessionToken = "";
+
+    setUser(null);
+
+    setPassword("");
+
+    setConfirmPassword("");
+
+    setMessage("");
   }
-  if(user)return <Workspace user={user} onLogout={logout}/>;
-  return <main style={{minHeight:"100vh",background:"#102135",display:"grid",placeItems:"center",padding:24}}>
-    <div style={{width:"100%",maxWidth:440}}>
-      <div style={{display:"flex",alignItems:"center",gap:14,color:"white",marginBottom:24}}><div style={{background:"#0d9488",padding:14,borderRadius:14}}><Plane size={28}/></div><div><h1 style={{fontSize:28,margin:0}}>TravelIQ</h1><p style={{color:"#b9c6d7",margin:0}}>BUSINESS SUITE</p></div></div>
-      <section className="panel studio-form" style={{background:"white",color:"#102135",padding:32,borderRadius:20}}>
-        <h2 style={{fontSize:26,marginBottom:8}}>Welcome back</h2><p style={{color:"#64748b",marginBottom:24}}>Sign in to your agency workspace.</p>
-        <form onSubmit={login} style={{display:"grid",gap:16}}>
-          <label>Email address<input type="email" autoComplete="username" required value={email} onChange={e=>setEmail(e.target.value)}/></label>
-          <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/></label>
-          {message&&<p role="alert" style={{color:"#b91c1c"}}>{message}</p>}
-          <button className="primary-button" disabled={busy} type="submit">{busy?"Signing in...":"Sign in to workspace"}</button>
-        </form>
-      </section>
-      <p style={{color:"#b9c6d7",textAlign:"center",marginTop:20,fontSize:13}}>TravelIQ · Travel Business Management Platform</p>
-    </div>
-  </main>;
+
+
+  useEffect(() => {
+
+    const expired = () => {
+
+      logout();
+
+      setMessage(
+        "Your session has expired. Please sign in again."
+      );
+    };
+
+    window.addEventListener(
+      "traveliq-expired",
+      expired
+    );
+
+    return () => window.removeEventListener(
+      "traveliq-expired",
+      expired
+    );
+
+  }, []);
+
+
+  function changeMode() {
+
+    setMode(
+      mode === "login"
+        ? "register"
+        : "login"
+    );
+
+    setMessage("");
+
+    setPassword("");
+
+    setConfirmPassword("");
+  }
+
+
+  async function authenticate(e: FormEvent) {
+
+    e.preventDefault();
+
+    if (busy) return;
+
+    setMessage("");
+
+    if (mode === "register") {
+
+      if (password.length < 12) {
+
+        setMessage(
+          "Password must contain at least 12 characters."
+        );
+
+        return;
+      }
+
+      if (password !== confirmPassword) {
+
+        setMessage(
+          "Passwords do not match."
+        );
+
+        return;
+      }
+    }
+
+    setBusy(true);
+
+    try {
+
+      let response: Response;
+
+      if (mode === "register") {
+
+        response = await fetch(
+          `${API}/auth/register`,
+          {
+            method: "POST",
+
+            headers: {
+              "Content-Type": "application/json"
+            },
+
+            body: JSON.stringify({
+
+              agency_name: agencyName.trim(),
+
+              full_name: fullName.trim(),
+
+              email: email.trim(),
+
+              password
+
+            })
+          }
+        );
+
+      } else {
+
+        response = await fetch(
+          `${API}/auth/login`,
+          {
+            method: "POST",
+
+            headers: {
+              "Content-Type":
+                "application/x-www-form-urlencoded"
+            },
+
+            body: new URLSearchParams({
+
+              username: email.trim(),
+
+              password,
+
+              grant_type: "password"
+
+            })
+          }
+        );
+      }
+
+      const data = await response.json();
+
+      if (!response.ok) {
+
+        throw new Error(
+
+          typeof data.detail === "string"
+
+            ? data.detail
+
+            : "Please check your details and try again."
+
+        );
+      }
+
+      if (
+        typeof data.access_token !== "string" ||
+        !data.user?.agency_id
+      ) {
+
+        throw new Error(
+          "Invalid authentication response."
+        );
+      }
+
+      sessionToken = data.access_token;
+
+      setUser(data.user);
+
+      setPassword("");
+
+      setConfirmPassword("");
+
+    } catch (error) {
+
+      setMessage(
+
+        error instanceof Error
+
+          ? error.message
+
+          : "Unable to connect to TravelIQ."
+
+      );
+
+    } finally {
+
+      setBusy(false);
+
+    }
+  }
+
+
+  if (user) {
+
+    return (
+
+      <Workspace
+
+        key={`${user.agency_id}-${user.id}`}
+
+        user={user}
+
+        onLogout={logout}
+
+      />
+
+    );
+  }
+
+
+  return (
+
+    <main className="auth-shell">
+
+      <div className="auth-layout">
+
+        {/* LEFT SIDE */}
+
+        <section className="auth-intro">
+
+          <div className="auth-brand">
+
+            <div className="auth-brand-icon">
+
+              <Plane size={30}/>
+
+            </div>
+
+            <div>
+
+              <h2>TravelIQ</h2>
+
+              <span>BUSINESS SUITE</span>
+
+            </div>
+
+          </div>
+
+          <div className="auth-hero">
+
+            <p className="auth-eyebrow">
+
+              THE INTELLIGENT TRAVEL WORKSPACE
+
+            </p>
+
+            <h1>
+
+              Your business.<br/>
+
+              Your brand.<br/>
+
+              <span>One platform.</span>
+
+            </h1>
+
+            <p className="auth-description">
+
+              Spend less time managing enquiries
+
+              and more time growing your travel business.
+
+            </p>
+
+          </div>
+
+          <div className="auth-features">
+
+            {[
+
+              {
+                icon: Users,
+                title: "Customer CRM",
+                description: "Manage every travel enquiry."
+              },
+
+              {
+                icon: Sparkles,
+                title: "AI Itineraries",
+                description: "Create personalised travel plans."
+              },
+
+              {
+                icon: Download,
+                title: "Professional Quotations",
+                description: "Generate branded PDF proposals."
+              },
+
+              {
+                icon: Workflow,
+                title: "Smart Automation",
+                description: "Manage scheduled follow-ups."
+              }
+
+            ].map(feature => (
+
+              <div
+
+                className="auth-feature"
+
+                key={feature.title}
+
+              >
+
+                <div className="auth-feature-icon">
+
+                  <feature.icon size={22}/>
+
+                </div>
+
+                <div>
+
+                  <strong>{feature.title}</strong>
+
+                  <p>{feature.description}</p>
+
+                </div>
+
+              </div>
+
+            ))}
+
+          </div>
+
+          <p className="auth-footer">
+
+            TravelIQ — Built for modern travel businesses.
+
+          </p>
+
+        </section>
+
+
+        {/* RIGHT SIDE */}
+
+        <section className="auth-form-area">
+
+          <div className="auth-card">
+
+            <div className="auth-tabs">
+
+              <button
+
+                type="button"
+
+                disabled={busy}
+
+                className={
+                  mode === "login" ? "selected" : ""
+                }
+
+                onClick={() => {
+                  if (mode !== "login") changeMode();
+                }}
+
+              >
+
+                Sign in
+
+              </button>
+
+              <button
+
+                type="button"
+
+                disabled={busy}
+
+                className={
+                  mode === "register" ? "selected" : ""
+                }
+
+                onClick={() => {
+                  if (mode !== "register") changeMode();
+                }}
+
+              >
+
+                Create account
+
+              </button>
+
+            </div>
+
+            <h2>
+
+              {mode === "login"
+
+                ? "Welcome back"
+
+                : "Create your workspace"}
+
+            </h2>
+
+            <p className="auth-subtitle">
+
+              {mode === "login"
+
+                ? "Sign in to manage your travel business."
+
+                : "Set up your own private agency workspace."}
+
+            </p>
+
+            <form
+
+              className="auth-form"
+
+              onSubmit={authenticate}
+
+            >
+
+              <fieldset disabled={busy}>
+
+                {mode === "register" && (
+
+                  <>
+
+                    <label>
+
+                      Travel agency name
+
+                      <input
+
+                        required
+
+                        minLength={2}
+
+                        maxLength={150}
+
+                        autoComplete="organization"
+
+                        placeholder="e.g. Himalayan Travels"
+
+                        value={agencyName}
+
+                        onChange={e =>
+                          setAgencyName(e.target.value)
+                        }
+
+                      />
+
+                    </label>
+
+                    <label>
+
+                      Full name
+
+                      <input
+
+                        required
+
+                        maxLength={150}
+
+                        autoComplete="name"
+
+                        placeholder="Your full name"
+
+                        value={fullName}
+
+                        onChange={e =>
+                          setFullName(e.target.value)
+                        }
+
+                      />
+
+                    </label>
+
+                  </>
+
+                )}
+
+                <label>
+
+                  Business email
+
+                  <input
+
+                    type="email"
+
+                    required
+
+                    autoComplete="username"
+
+                    placeholder="you@agency.com"
+
+                    value={email}
+
+                    onChange={e =>
+                      setEmail(e.target.value)
+                    }
+
+                  />
+
+                </label>
+
+                <label>
+
+                  Password
+
+                  <input
+
+                    type={
+                      showPassword ? "text" : "password"
+                    }
+
+                    required
+
+                    minLength={
+                      mode === "register" ? 12 : undefined
+                    }
+
+                    maxLength={128}
+
+                    autoComplete={
+                      mode === "register"
+                        ? "new-password"
+                        : "current-password"
+                    }
+
+                    placeholder={
+                      mode === "register"
+                        ? "At least 12 characters"
+                        : "Enter your password"
+                    }
+
+                    value={password}
+
+                    onChange={e =>
+                      setPassword(e.target.value)
+                    }
+
+                  />
+
+                </label>
+
+                {mode === "register" && (
+
+                  <label>
+
+                    Confirm password
+
+                    <input
+
+                      type={
+                        showPassword ? "text" : "password"
+                      }
+
+                      required
+
+                      autoComplete="new-password"
+
+                      placeholder="Repeat your password"
+
+                      value={confirmPassword}
+
+                      onChange={e =>
+                        setConfirmPassword(e.target.value)
+                      }
+
+                    />
+
+                  </label>
+
+                )}
+
+                <label className="auth-checkbox">
+
+                  <input
+
+                    type="checkbox"
+
+                    checked={showPassword}
+
+                    onChange={e =>
+                      setShowPassword(e.target.checked)
+                    }
+
+                  />
+
+                  Show password
+
+                </label>
+
+                {message && (
+
+                  <p className="auth-error" role="alert">
+
+                    {message}
+
+                  </p>
+
+                )}
+
+                <button
+
+                  className="auth-submit"
+
+                  type="submit"
+
+                  disabled={busy}
+
+                >
+
+                  {busy
+
+                    ? "Please wait..."
+
+                    : mode === "login"
+
+                    ? "Sign in to workspace"
+
+                    : "Create agency account"}
+
+                  {!busy && <ArrowUpRight size={18}/>}
+
+                </button>
+
+              </fieldset>
+
+            </form>
+
+            <p className="auth-switch">
+
+              {mode === "login"
+
+                ? "New to TravelIQ?"
+
+                : "Already have an account?"}
+
+              {" "}
+
+              <button
+
+                type="button"
+
+                disabled={busy}
+
+                onClick={changeMode}
+
+              >
+
+                {mode === "login"
+
+                  ? "Create an account"
+
+                  : "Sign in"}
+
+              </button>
+
+            </p>
+
+            <div className="auth-security">
+
+              Private agency workspace
+
+              <span> | </span>
+
+              Secure authentication
+
+            </div>
+
+          </div>
+
+        </section>
+
+      </div>
+
+    </main>
+
+  );
 }

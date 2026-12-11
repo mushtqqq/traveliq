@@ -2,7 +2,13 @@
 from datetime import datetime, timezone, timedelta
 
 from database import SessionLocal
-from models import AutomationEvent, Enquiry
+
+from models import (
+    AutomationEvent,
+    Enquiry,
+    Agency,
+    AgencySettings
+)
 
 from email_service import (
     email_enabled,
@@ -21,21 +27,29 @@ RETRY_DELAYS = {
 
 
 def is_retryable(error):
+
     status = getattr(error, "status_code", None)
 
     return (
-        isinstance(error, (TimeoutError, ConnectionError))
-        or status in (408, 429, 500, 502, 503, 504)
+        isinstance(
+            error,
+            (TimeoutError, ConnectionError)
+        )
+        or status in (
+            408, 429, 500, 502, 503, 504
+        )
     )
 
 
-def process_automation(event_id=None):
+def normalize_email(value):
 
-    if not email_enabled():
-        print("Email automation is disabled.")
-        return
+    return (value or "").strip().lower()
 
-    db = SessionLocal()
+
+def process_automation(
+    event_id=None,
+    agency_id=None
+):
 
     results = {
         "sent": 0,
@@ -44,17 +58,36 @@ def process_automation(event_id=None):
         "retried": 0
     }
 
+    if not email_enabled():
+
+        print("Email automation is disabled.")
+
+        return results
+
+    db = SessionLocal()
+
     try:
+
         now = datetime.now(timezone.utc)
 
         query = db.query(AutomationEvent).filter(
+
             AutomationEvent.status == "Pending",
+
             AutomationEvent.scheduled_at <= now
+
         )
 
         if event_id is not None:
+
             query = query.filter(
                 AutomationEvent.id == event_id
+            )
+
+        if agency_id is not None:
+
+            query = query.filter(
+                AutomationEvent.agency_id == agency_id
             )
 
         events = query.order_by(
@@ -65,65 +98,147 @@ def process_automation(event_id=None):
 
         for event in events:
 
-            enquiry = db.get(
-                Enquiry, event.enquiry_id
-            )
+            def skip_event(reason):
 
-            if not enquiry:
                 event.status = "Skipped"
-                event.error_message = "Enquiry not found"
+
+                event.error_message = reason
+
                 results["skipped"] += 1
+
+            # Validate active agency
+
+            agency = db.query(Agency).filter(
+
+                Agency.id == event.agency_id,
+
+                Agency.is_active.is_(True)
+
+            ).first()
+
+            if not agency:
+
+                skip_event("Agency unavailable")
+
                 continue
 
-            if event.event_type == "Follow-up":
+            # Validate agency settings
+
+            settings = db.query(AgencySettings).filter(
+
+                AgencySettings.agency_id == event.agency_id
+
+            ).first()
+
+            if not settings or not settings.automation_enabled:
+
+                skip_event("Agency automation disabled")
+
+                continue
+
+            # Validate enquiry ownership
+
+            enquiry = db.query(Enquiry).filter(
+
+                Enquiry.id == event.enquiry_id,
+
+                Enquiry.agency_id == event.agency_id
+
+            ).first()
+
+            if not enquiry:
+
+                skip_event("Enquiry ownership validation failed")
+
+                continue
+
+            if event.event_type == "Acknowledgement":
+
+                expected_recipient = enquiry.email
+
+            elif event.event_type == "Follow-up":
+
                 if enquiry.status in [
-                    "Confirmed", "Cancelled"
+                    "Confirmed",
+                    "Cancelled"
                 ]:
-                    event.status = "Skipped"
-                    event.error_message = (
-                        "Enquiry already closed"
-                    )
-                    results["skipped"] += 1
+
+                    skip_event("Enquiry already closed")
+
                     continue
+
+                expected_recipient = settings.notification_email
+
+            else:
+
+                skip_event("Unknown automation event")
+
+                continue
+
+            # Validate recipient
+
+            if (
+                not normalize_email(expected_recipient)
+
+                or normalize_email(event.recipient)
+                != normalize_email(expected_recipient)
+            ):
+
+                skip_event("Recipient validation failed")
+
+                continue
+
+            if (event.attempts or 0) >= MAX_ATTEMPTS:
+
+                event.status = "Failed"
+
+                event.error_message = "Retry limit reached"
+
+                results["failed"] += 1
+
+                continue
 
             event.attempts = (
                 event.attempts or 0
             ) + 1
 
             try:
+
                 if event.event_type == "Acknowledgement":
+
                     result = send_acknowledgement(
-                        enquiry
+                        enquiry,
+                        settings,
+                        event
                     )
 
-                elif event.event_type == "Follow-up":
+                else:
+
                     result = send_followup_reminder(
-                        enquiry
+                        enquiry,
+                        settings,
+                        event
                     )
 
-                else:
-                    raise ValueError(
-                        "Unknown automation event"
-                    )
+                if not result.get("success"):
 
-                if result.get("success"):
-                    event.status = "Sent"
-
-                    event.sent_at = datetime.now(
-                        timezone.utc
-                    )
-
-                    event.provider_message_id = (
-                        result.get("message_id")
-                    )
-
-                    event.error_message = ""
-                    results["sent"] += 1
-
-                else:
                     raise RuntimeError(
                         "Email was not accepted"
                     )
+
+                event.status = "Sent"
+
+                event.sent_at = datetime.now(
+                    timezone.utc
+                )
+
+                event.provider_message_id = result.get(
+                    "message_id"
+                )
+
+                event.error_message = ""
+
+                results["sent"] += 1
 
             except Exception as error:
 
@@ -131,38 +246,50 @@ def process_automation(event_id=None):
 
                 if (
                     is_retryable(error)
+
                     and event.attempts < MAX_ATTEMPTS
                 ):
+
                     delay = RETRY_DELAYS.get(
-                        event.attempts, 60
+                        event.attempts,
+                        60
                     )
 
                     event.status = "Pending"
 
                     event.scheduled_at = (
+
                         datetime.now(timezone.utc)
+
                         + timedelta(minutes=delay)
+
                     )
 
                     results["retried"] += 1
 
                 else:
+
                     event.status = "Failed"
+
                     results["failed"] += 1
 
         db.commit()
 
         print("Automation results:", results)
+
         return results
 
     except Exception:
+
         db.rollback()
+
         raise
 
     finally:
+
         db.close()
 
 
 if __name__ == "__main__":
-    process_automation()
 
+    process_automation()

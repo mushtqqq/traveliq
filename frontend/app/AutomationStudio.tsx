@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, type FormEvent } from "react";
 
 const API =
   process.env.NEXT_PUBLIC_API_URL ||
@@ -53,6 +52,63 @@ export default function AutomationStudio({
   const [total, setTotal] = useState(0);
 
   const limit = 20;
+  const [settings, setSettings] = useState<{automation_enabled:boolean; notification_email:string} | null>(null);
+  const [settingsMessage, setSettingsMessage] = useState("");
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [retrying, setRetrying] = useState<number | null>(null);
+  const [retryMessage, setRetryMessage] = useState("");
+  const [savedEnabled, setSavedEnabled] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setSettings(null);
+    setSavedEnabled(false);
+    fetch(`${API}/agency-settings/automation`, {
+      headers: {Authorization: `Bearer ${token}`}, cache: "no-store"
+    }).then(async r => {
+      if (r.status === 401) window.dispatchEvent(new Event("traveliq-expired"));
+      if (!r.ok) throw new Error(r.status === 403 ? "Only administrators can manage automation settings." : "Unable to load automation settings.");
+      const data = await r.json();
+      if (!cancelled) {
+        setSettings({automation_enabled: data.automation_enabled, notification_email: data.notification_email || ""});
+        setSavedEnabled(data.automation_enabled);
+      }
+    }).catch(err => {if (!cancelled) setSettingsMessage(err.message);});
+    return () => {cancelled = true;};
+  }, [token]);
+
+  async function saveSettings(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!settings || savingSettings) return;
+    setSavingSettings(true); setSettingsMessage("");
+    try {
+      const r = await fetch(`${API}/agency-settings/automation`, {
+        method: "PUT", headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/json"},
+        body: JSON.stringify({...settings, notification_email: settings.notification_email.trim() || null})
+      });
+      if (r.status === 401) window.dispatchEvent(new Event("traveliq-expired"));
+      const data = await r.json();
+      if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check your settings and email address.");
+      setSettings({automation_enabled: data.automation_enabled, notification_email: data.notification_email || ""});
+      setSavedEnabled(data.automation_enabled);
+      setSettingsMessage("Automation preferences saved. Delivery also requires server email activation.");
+    } catch (err) {setSettingsMessage(err instanceof Error ? err.message : "Save failed.");}
+    finally {setSavingSettings(false);}
+  }
+
+  async function retryEvent(id: number) {
+    if (retrying !== null || !savedEnabled || !window.confirm("Queue this failed event for another delivery attempt?")) return;
+    setRetrying(id); setRetryMessage("");
+    try {
+      const r = await fetch(`${API}/automation/events/${id}/retry`, {method:"POST", headers:{Authorization:`Bearer ${token}`}});
+      if (r.status === 401) window.dispatchEvent(new Event("traveliq-expired"));
+      const data = await r.json();
+      if (!r.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Retry failed.");
+      setRetryMessage("Event queued for retry. No email has been sent by this action.");
+      await loadData();
+    } catch (err) {setRetryMessage(err instanceof Error ? err.message : "Retry failed.");}
+    finally {setRetrying(null);}
+  }
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -110,7 +166,7 @@ export default function AutomationStudio({
   const formatDate = (value: string | null) => {
     if (!value) return "-";
 
-    return new Date(value).toLocaleString("en-IN", {
+    return new Date(/(?:Z|[+-]\d{2}:\d{2})$/i.test(value) ? value : value + "Z").toLocaleString("en-IN", {
       dateStyle: "medium",
       timeStyle: "short",
     });
@@ -144,6 +200,25 @@ export default function AutomationStudio({
         <div className="automation-error">{error}</div>
       )}
 
+      <section className="panel studio-form" style={{marginBottom:20}}>
+        <h3>Agency automation settings</h3>
+        <p className="muted">Saved preference: {settings ? (savedEnabled ? "Enabled" : "Disabled") : "Unavailable"}. Actual delivery depends on server configuration.</p>
+        {settings && <form onSubmit={saveSettings}>
+          <fieldset disabled={savingSettings}>
+            <label style={{display:"flex",flexDirection:"row",alignItems:"center",gap:10}}>
+              <input type="checkbox" style={{width:"auto"}} checked={settings.automation_enabled} onChange={e=>setSettings({...settings,automation_enabled:e.target.checked})}/>
+              Enable agency automation
+            </label>
+            <label>Notification email (optional)
+              <input type="email" maxLength={254} value={settings.notification_email} onChange={e=>setSettings({...settings,notification_email:e.target.value})} placeholder="notifications@youragency.com"/>
+            </label>
+            <p className="muted">New enquiries can queue a customer acknowledgement and, if a notification address is configured, an internal reminder after 24 hours. Use only an address you control.</p>
+            <button className="primary-button submit-button" type="submit">{savingSettings ? "Saving..." : "Save automation settings"}</button>
+          </fieldset>
+        </form>}
+        {settingsMessage && <p className="notice" role="status">{settingsMessage}</p>}
+      </section>
+      {retryMessage && <p className="notice" role="status">{retryMessage}</p>}
       <div className="automation-metrics">
         {cards.map((card) => (
           <div className="automation-metric" key={card.label}>
@@ -258,7 +333,9 @@ export default function AutomationStudio({
                   <td>{formatDate(event.scheduled_at)}</td>
                   <td>{event.attempts}</td>
                   <td>{formatDate(event.sent_at)}</td>
-                  <td>{event.error_message || "-"}</td>
+                  <td>{event.error_message || "-"}
+                    {event.status === "Failed" && settings && <div><button className="export-button" disabled={!savedEnabled || retrying !== null || loading || savingSettings} onClick={()=>void retryEvent(event.id)}>{retrying === event.id ? "Queuing..." : "Retry"}</button></div>}
+                  </td>
                 </tr>
               ))}
 

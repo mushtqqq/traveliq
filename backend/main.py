@@ -1,4 +1,5 @@
 import os
+from models import User
 from automation import queue_enquiry_automation
 from dotenv import load_dotenv
 from fastapi import Depends
@@ -73,17 +74,20 @@ def home():
 
 
 
-@app.post(
-    "/enquiries",
-    status_code=201,
-    dependencies=[Depends(require_user_or_automation)]
-)
+
+# ==========================================
+# CREATE ENQUIRY
+# ==========================================
+
+@app.post("/enquiries", status_code=201)
 def create_enquiry(
     enquiry: EnquiryCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
 ):
     try:
         new_enquiry = Enquiry(
+            agency_id=user.agency_id,
             **enquiry.model_dump()
         )
 
@@ -102,34 +106,44 @@ def create_enquiry(
 
     except Exception:
         db.rollback()
+
         raise HTTPException(
             status_code=500,
             detail="Unable to save enquiry."
         )
 
 
+# ==========================================
+# GET AGENCY ENQUIRIES
+# ==========================================
 
-
-@app.get(
-    "/enquiries",
-    dependencies=[Depends(require_user_or_automation)]
-)
-def get_enquiries(db: Session = Depends(get_db)):
-    return db.query(Enquiry).order_by(
+@app.get("/enquiries")
+def get_enquiries(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+    return db.query(Enquiry).filter(
+        Enquiry.agency_id == user.agency_id
+    ).order_by(
         Enquiry.id.desc()
     ).all()
 
 
-@app.patch(
-    "/enquiries/{enquiry_id}",
-    dependencies=[Depends(get_current_user)]
-)
+# ==========================================
+# UPDATE ENQUIRY STATUS
+# ==========================================
+
+@app.patch("/enquiries/{enquiry_id}")
 def update_status(
     enquiry_id: int,
     data: StatusUpdate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
 ):
-    enquiry = db.get(Enquiry, enquiry_id)
+    enquiry = db.query(Enquiry).filter(
+        Enquiry.id == enquiry_id,
+        Enquiry.agency_id == user.agency_id
+    ).first()
 
     if not enquiry:
         raise HTTPException(
@@ -138,18 +152,25 @@ def update_status(
         )
 
     enquiry.status = data.status
+
     db.commit()
     db.refresh(enquiry)
 
     return enquiry
 
 
-@app.get(
-    "/dashboard",
-    dependencies=[Depends(get_current_user)]
-)
-def dashboard(db: Session = Depends(get_db)):
-    enquiries = db.query(Enquiry).all()
+# ==========================================
+# AGENCY DASHBOARD
+# ==========================================
+
+@app.get("/dashboard")
+def dashboard(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+    enquiries = db.query(Enquiry).filter(
+        Enquiry.agency_id == user.agency_id
+    ).all()
 
     total = len(enquiries)
 
@@ -160,20 +181,30 @@ def dashboard(db: Session = Depends(get_db)):
 
     pending = [
         e for e in enquiries
-        if e.status not in ["Confirmed", "Cancelled"]
+        if e.status not in [
+            "Confirmed",
+            "Cancelled"
+        ]
     ]
 
     return {
         "total_enquiries": total,
+
         "confirmed_bookings": len(confirmed),
+
         "pending_enquiries": len(pending),
+
         "potential_booking_value": sum(
             e.budget for e in confirmed
         ),
+
         "conversion_rate": round(
             len(confirmed) / total * 100, 2
         ) if total else 0
     }
+
+
+
 
 
 from ai_engine import generate_itinerary
@@ -237,14 +268,23 @@ class QuotationRequest(BaseModel):
     terms: str = Field(default="", max_length=5000)
 
 
-@app.post(
-    "/generate-quotation",
-    dependencies=[Depends(get_current_user)]
-)
-def create_quotation(request: QuotationRequest):
+
+@app.post("/generate-quotation")
+def create_quotation(
+    request: QuotationRequest,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+
+    agency_name = get_agency_name(
+        db,
+        user.agency_id
+    )
+
     try:
+
         pdf = generate_quotation(
-            agency_name=request.agency_name,
+            agency_name=agency_name,
             customer_name=request.customer_name,
             destination=request.destination,
             days=request.days,
@@ -265,12 +305,18 @@ def create_quotation(request: QuotationRequest):
         )
 
     except Exception as e:
+
         print(type(e).__name__)
+
         raise HTTPException(
             status_code=500,
             detail="Unable to generate quotation PDF."
         )
-from packages import router as packages_router
+
+from packages import (
+    router as packages_router,
+    get_agency_name
+)
 
 app.include_router(packages_router)
 from agency import router as agency_router

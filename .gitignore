@@ -43,3 +43,24 @@ dist/
 # System files
 .DS_Store
 Thumbs.db
+
+# Local databases
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite3
+
+# Environment variables
+.env
+.env.local
+
+# Python environments
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Local testing
+backend/test_email.py
+*.backup
