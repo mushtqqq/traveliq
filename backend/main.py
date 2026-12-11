@@ -1,4 +1,6 @@
 import os
+from fastapi import Request
+from rate_limiter import limiter
 from models import User
 from automation import queue_enquiry_automation
 from dotenv import load_dotenv
@@ -221,36 +223,43 @@ class ItineraryRequest(BaseModel):
     preferences: str = Field(default="", max_length=2000)
 
 
+
 @app.post(
     "/generate-itinerary",
     dependencies=[Depends(get_current_user)]
 )
-def create_itinerary(request: ItineraryRequest):
+@limiter.limit("10/minute")
+def create_itinerary(
+    request: Request,
+    data: ItineraryRequest
+):
     try:
         itinerary = generate_itinerary(
-            destination=request.destination,
-            days=request.days,
-            travellers=request.travellers,
-            budget=request.budget,
-            travel_style=request.travel_style,
-            preferences=request.preferences
+            destination=data.destination,
+            days=data.days,
+            travellers=data.travellers,
+            budget=data.budget,
+            travel_style=data.travel_style,
+            preferences=data.preferences
         )
 
         return {
             "success": True,
-            "destination": request.destination,
-            "days": request.days,
-            "travellers": request.travellers,
-            "budget": request.budget,
+            "destination": data.destination,
+            "days": data.days,
+            "travellers": data.travellers,
+            "budget": data.budget,
             "itinerary": itinerary
         }
 
     except Exception as e:
         print(type(e).__name__)
+
         raise HTTPException(
             status_code=502,
             detail="Unable to generate itinerary. Check Gemini configuration and quota."
         )
+
 
 from quotation import generate_quotation
 from fastapi.responses import StreamingResponse
@@ -270,29 +279,29 @@ class QuotationRequest(BaseModel):
 
 
 @app.post("/generate-quotation")
+@limiter.limit("20/minute")
 def create_quotation(
-    request: QuotationRequest,
+    request: Request,
+    data: QuotationRequest,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user)
 ):
-
     agency_name = get_agency_name(
         db,
         user.agency_id
     )
 
     try:
-
         pdf = generate_quotation(
             agency_name=agency_name,
-            customer_name=request.customer_name,
-            destination=request.destination,
-            days=request.days,
-            travellers=request.travellers,
-            base_cost=request.base_cost,
-            margin=request.margin,
-            itinerary=request.itinerary,
-            terms=request.terms
+            customer_name=data.customer_name,
+            destination=data.destination,
+            days=data.days,
+            travellers=data.travellers,
+            base_cost=data.base_cost,
+            margin=data.margin,
+            itinerary=data.itinerary,
+            terms=data.terms
         )
 
         return StreamingResponse(
@@ -305,7 +314,6 @@ def create_quotation(
         )
 
     except Exception as e:
-
         print(type(e).__name__)
 
         raise HTTPException(
@@ -328,7 +336,7 @@ from auth import router as auth_router
 app.include_router(auth_router)
 
 from public_enquiry import router as public_router
-from public_enquiry import limiter
+from rate_limiter import limiter
 
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded

@@ -2,7 +2,8 @@
 import os
 import re
 import jwt
-
+from fastapi import Request
+from rate_limiter import limiter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dotenv import load_dotenv
@@ -245,7 +246,9 @@ def user_response(user, agency):
 # ==========================================
 
 @router.post("/auth/register", status_code=201)
+@limiter.limit("3/minute")
 def register(
+    request: Request,
     data: RegisterRequest,
     db: Session = Depends(get_db)
 ):
@@ -348,7 +351,9 @@ def register(
 # ==========================================
 
 @router.post("/auth/login")
+@limiter.limit("5/minute")
 def login(
+    request: Request,
     form: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db)
 ):
