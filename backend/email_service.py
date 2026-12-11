@@ -33,7 +33,8 @@ def send_email(
     recipient,
     subject,
     html,
-    event_key
+    event_key,
+    text=None
 ):
 
     if not email_enabled():
@@ -80,6 +81,8 @@ def send_email(
         "subject": subject,
         "html": html
     }
+    if text:
+        params["text"] = text
 
     response = resend.Emails.send(
         params,
