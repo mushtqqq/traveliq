@@ -356,3 +356,11 @@ app.include_router(scheduler_router)
 from automation_dashboard import router as automation_dashboard_router
 
 app.include_router(automation_dashboard_router)
+
+# ==========================================
+# EMAIL VERIFICATION API
+# ==========================================
+
+from verification_api import router as verification_router
+
+app.include_router(verification_router)
